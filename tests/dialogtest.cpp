@@ -37,6 +37,7 @@ private slots:
         connect(&dialog, &PolicykitAgentGUI::responseReady, &dialog,
                 [&](const QString &answer) { replies.append(answer); });
         dialog.show();
+        QTRY_VERIFY(dialog.isActiveWindow());
         QTest::keyClick(&dialog, Qt::Key_Return);
         QVERIFY(replies.isEmpty());
 

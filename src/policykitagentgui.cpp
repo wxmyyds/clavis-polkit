@@ -279,6 +279,8 @@ void PolicykitAgentGUI::submit()
     if (!m_submit->isEnabled())
         return;
     const QString response = m_input->text();
+    // Do not move focus to Cancel on submit: a repeated Return must be inert.
+    setFocus(Qt::OtherFocusReason);
     resetInput();
     m_identity->setEnabled(false);
     m_prompt->setText(tr("Verifying…"));
@@ -288,9 +290,9 @@ void PolicykitAgentGUI::submit()
 void PolicykitAgentGUI::showMessage(const QString &text, bool error)
 {
     m_notice->setObjectName(error ? "error" : "info");
-    if (!m_notice->toPlainText().isEmpty())
-        m_notice->append(QString());
     m_notice->moveCursor(QTextCursor::End);
+    if (!m_notice->toPlainText().isEmpty())
+        m_notice->insertPlainText(QStringLiteral("\n"));
     m_notice->insertPlainText(text);
     setAccessibleDescription(m_notice->toPlainText());
     m_notice->show();
