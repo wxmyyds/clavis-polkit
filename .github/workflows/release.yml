@@ -33,4 +33,6 @@ jobs:
       - name: Publish the package and checksum as a formal release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" clavis-polkit-[0-9]*-x86_64.pkg.tar.zst SHA256SUMS --verify-tag --generate-notes
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          gh release create "$GITHUB_REF_NAME" clavis-polkit-[0-9]*-x86_64.pkg.tar.zst SHA256SUMS --verify-tag --generate-notes
