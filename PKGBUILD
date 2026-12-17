@@ -9,7 +9,7 @@ license=('LGPL-2.1-or-later')
 depends=('polkit' 'polkit-qt6' 'qt6-base' 'qt6-wayland')
 makedepends=('cmake' 'ninja' 'qt6-tools')
 optdepends=('noto-fonts-cjk: Chinese interface font')
-options=('!lto')
+options=('!lto' '!debug')
 source=("$pkgname::git+https://github.com/wxmyyds/clavis-polkit.git#tag=v$pkgver")
 sha256sums=('SKIP')
 

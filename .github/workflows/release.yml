@@ -27,10 +27,10 @@ jobs:
           chmod 0440 /etc/sudoers.d/builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
           runuser -u builder -- bash -lc 'makepkg --syncdeps --noconfirm'
-          pkg=(clavis-polkit-*-x86_64.pkg.tar.zst)
+          pkg=(clavis-polkit-[0-9]*-x86_64.pkg.tar.zst)
           test "${#pkg[@]}" -eq 1
           sha256sum "${pkg[0]}" > SHA256SUMS
       - name: Publish the package and checksum as a formal release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" clavis-polkit-*-x86_64.pkg.tar.zst SHA256SUMS --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" clavis-polkit-[0-9]*-x86_64.pkg.tar.zst SHA256SUMS --verify-tag --generate-notes
