@@ -1,0 +1,32 @@
+name: Arch Linux
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    steps:
+      - name: Install build dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed git cmake ninja qt6-base qt6-tools
+          polkit-qt6 noto-fonts noto-fonts-cjk
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON -DINSTALL_USER_SERVICE=ON
+          cmake --build build
+      - name: Exercise only the offline dialog
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Check staged installation
+        run: |
+          DESTDIR="$PWD/stage" cmake --install build
+          test -x stage/usr/bin/clavis-polkit
+          test -f stage/usr/lib/systemd/user/clavis-polkit.service
+          test -f stage/usr/share/licenses/clavis-polkit/LICENSE

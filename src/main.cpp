@@ -25,35 +25,44 @@
  *
  * END_COMMON_COPYRIGHT_HEADER */
 
-#include <LXQt/Application>
-
-#include <glib-object.h>
-
-#include <XdgIcon>
-#include <LXQt/Settings>
-#include <QCommandLineParser>
-
+// Modified 2026-12-17 for clavis-polkit (Qt 6 session agent and dialog).
 #include "policykitagent.h"
+
+#include <PolkitQt1/Subject>
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QLocale>
+#include <QTranslator>
+#include <unistd.h>
 
 int main(int argc, char *argv[])
 {
-#if !GLIB_CHECK_VERSION(2, 36, 0)
-    g_type_init();
-#endif
-
-    LXQt::Application app(argc, argv);
+    QApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("clavis-polkit"));
+    app.setDesktopFileName(QStringLiteral("clavis-polkit"));
+    app.setApplicationVersion(QStringLiteral(CLAVIS_VERSION));
     app.setQuitOnLastWindowClosed(false);
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("LXQt Policykit Agent"));
-    const QString VERINFO = QStringLiteral(LXQT_POLKITAGENT_VERSION
-                                           "\nliblxqt   " LXQT_VERSION
-                                           "\nQt        " QT_VERSION_STR);
-    app.setApplicationVersion(VERINFO);
+    parser.setApplicationDescription(QStringLiteral("Clavis Polkit authentication agent"));
     parser.addVersionOption();
     parser.addHelpOption();
     parser.process(app);
 
-    LXQtPolicykit::PolicykitAgent agent;
+    QTranslator translator;
+    if (translator.load(QLocale(), QStringLiteral("clavis-polkit"), QStringLiteral("_"),
+                        QStringLiteral(":/i18n")))
+        app.installTranslator(&translator);
+
+    const PolkitQt1::UnixSessionSubject session(getpid());
+    if (!session.isValid()) {
+        qCritical("No login session found for clavis-polkit.");
+        return 1;
+    }
+    Clavis::PolicykitAgent agent;
+    if (!agent.registerListener(session, QStringLiteral("/org/clavis/PolicyKit1/AuthenticationAgent"))) {
+        qCritical("Cannot register clavis-polkit. Check the session and other running agents.");
+        return 1;
+    }
     return app.exec();
 }

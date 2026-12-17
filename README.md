@@ -1,69 +1,65 @@
-# lxqt-policykit
+# clavis-polkit
 
-## Overview
+面向 Arch Linux / Niri Wayland 的独立 Qt 6 Polkit 图形认证代理，基于
+[LXQt PolicyKit](https://github.com/lxqt/lxqt-policykit) 的 `98b1dce` 分支点。
+不依赖 LXQt、Quickshell 或其他相邻项目，也不需要以 root 身份运行。
 
-lxqt-policykit is the polkit authentication agent of LXQt.
+## 使用边界
 
-[polkit](https://www.freedesktop.org/wiki/Software/polkit/) is a software framework
-to handle privileges of processes.
-In LXQt it is e. g. used to extend the privileges of the GUI tools of
-[lxqt-admin](https://github.com/lxqt/lxqt-admin/). These are launched by a regular
-user. But in order to apply the settings they deal with root privileges are needed
-and acquired via polkit.
-Among the various components of polkit the authentication agent is the one to
-query the user for credentials by dialogue windows like this one of lxqt-policykit:
+- 代理用当前登录会话向系统 Polkit 注册。仅当系统要求认证时才显示窗口，
+  不修改规则、不主动请求权限、不代替 Polkit 或 PAM 决定授权。
+- 弹窗使用 MD3 Expressive 风格的圆角层次、手绘盾牌和随 Qt 切换的亮暗配色。
+  UI 支持英文、简体中文；操作原因、认证提示和错误的语言由系统策略与 PAM 决定。
+- 确认原因、操作 ID 和验证账户后再输入。多个可用身份时优先当前用户，
+  首次提交前可切换；切换会取消原会话并清空输入。Tab / Shift+Tab 切换焦点，
+  方向键选择账户，输入后 Enter 提交，Esc 或取消按钮退出。长文本可滚动。
+- 只有当前 Polkit 会话能接收本次输入。遵循 PAM 的回显标志；密码提示使用遮蔽模式。
+  提交、切换、关闭时清空输入；不写密码日志、不持久化或上报输入，不承诺擦除 Qt/PAM 的所有内存副本。
+  登录会话不可用或已有代理时注册失败并退出；并发请求不会覆盖当前窗口。
 
-![lxqt-policykit: GUI](lxqt-policykit_gui.png)
+## 依赖和构建
 
-While there's only a single implementation of all other polkit components various
-different authentication agents are provided by the various desktop environments.
-Basically these can be used interchangeably, that is lxqt-policykit can be used
-in an LXDE session or lxpolkit, the authentication agent of LXDE, can be used in
-an Xfce session. Most of the time it's better to use the implementation provided
-by a distinct desktop environment as it integrates better, though.
+Arch 运行依赖：`qt6-base`、`polkit`、`polkit-qt6` 和可用的 Qt Wayland 平台插件。
+推荐安装 `noto-fonts-cjk` 显示中文。构建还需 `base-devel`、`cmake`、`ninja`、`qt6-tools`
+（LinguistTools）。最低 Qt 6.8、CMake 3.22，C++17。
 
-Technically, lxqt-policykit is just a single binary `lxqt-policykit-agent` which
-is running as [LXQt Module](https://github.com/lxqt/lxqt-session#lxqt-modules)
-and launching the GUI on demand.
+以下为打包示例，仅暂存到构建目录，不会启用服务：
 
-Note that the naming lxqt-policykit is strictly speaking an anachronism. It refers
-to Policykit which was the predecessor of polkit. The name wasn't changed when
-Policykit was replaced by polkit as both provide roughly the same features albeit
-they are technically different.
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DINSTALL_USER_SERVICE=ON
+cmake --build build
+DESTDIR="$PWD/build/stage" cmake --install build
+```
 
-## Installing
+## Niri 登录会话
 
-### Compiling sources
+在已安装可执行文件后，以下方式**只选一种**。同一图形会话不要同时启动其他 Polkit 代理。
 
-Runtime dependencies are polkit-qt6 and [liblxqt](https://github.com/lxqt/liblxqt).
-Additional build dependencies are CMake and optionally Git to pull latest VCS
-checkouts.
+1. 直接由 Niri 启动：在个人 Niri 配置中使用 `spawn-at-startup "clavis-polkit"`。
+2. 使用 systemd 用户会话：构建时开启 `INSTALL_USER_SERVICE`（默认关闭），
+   将生成的单元随包安装到用户单元搜索路径。仅当会话管理器已导入 `WAYLAND_DISPLAY`
+   且管理 `graphical-session.target` 时，选择 `systemctl --user enable clavis-polkit.service`，
+   下次登录生效。无需系统级服务。
 
-Code configuration is handled by CMake. CMake variable `CMAKE_INSTALL_PREFIX`
-has to be set to `/usr` on most operating systems.
+Niri 决定窗口焦点及放置。需要强制浮动时可使用可选规则：
 
-To build run `make`, to install `make install` which accepts variable `DESTDIR`
-as usual.
+```kdl
+window-rule {
+    match app-id="^clavis-polkit$"
+    open-floating true
+}
+```
 
-### Binary packages
+## 验证
 
-Official binary packages are provided by all major Linux and BSD distributions. Just use your package manager to search for string lxqt-policykit.
+GitHub Actions 在 Arch 容器构建、运行 CTest 并检查暂存安装。
+`dialog-test` 仅链接界面库和 Qt Test，使用 `offscreen` 平台和虚构数据；
+不链接认证代理、不注册监听器、不访问真实 PAM 或请求权限。覆盖身份切换、遮蔽输入、
+连续提示、重复提交、取消、错误及中文资源。该测试不能证明真实会话、合成器焦点或 PAM 集成正常。
 
-## Configuration, Usage
+## 许可与归属
 
-Like all LXQt Modules `lxqt-policykit-agent` can be adjusted from section
-"Basic Settings" in configuration dialogue
-[LXQt Session Settings](https://github.com/lxqt/lxqt-session#lxqt-session-settings)
-of [lxqt-session](https://github.com/lxqt/lxqt-session).
-
-From a user's point of view the usage is limited to interacting with the GUI as
-seen above.
-
-
-### Translations
-
-Translations can be done in [LXQt-Weblate](https://translate.lxqt-project.org/projects/lxqt-configuration/lxqt-policykit/).
-
-<a href="https://translate.lxqt-project.org/projects/lxqt-configuration/lxqt-policykit/">
-<img src="https://translate.lxqt-project.org/widgets/lxqt-configuration/-/lxqt-policykit/multi-auto.svg" alt="Translation status" />
-</a>
+LGPL-2.1-or-later。保留 Razor、LXQt 团队和原作者的版权声明，见
+[AUTHORS](AUTHORS)、[LICENSE](LICENSE) 和各源文件头。[CHANGELOG](CHANGELOG)
+仅记录分叉前的上游历史。本项目独立维护，不是 LXQt 官方发行版。

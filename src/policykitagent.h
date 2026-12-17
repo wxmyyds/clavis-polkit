@@ -25,62 +25,42 @@
  *
  * END_COMMON_COPYRIGHT_HEADER */
 
-#ifndef POLICYKITAGENT_H
-#define POLICYKITAGENT_H
-
-#define POLKIT_AGENT_I_KNOW_API_IS_SUBJECT_TO_CHANGE 1
+// Modified 2026-12-17 for clavis-polkit (Qt 6 session agent and dialog).
+#pragma once
 
 #include <PolkitQt1/Agent/Listener>
 #include <PolkitQt1/Agent/Session>
 #include <PolkitQt1/Details>
 #include <PolkitQt1/Identity>
+#include <memory>
 
-#include <QApplication>
-#include <QHash>
-
-namespace LXQtPolicykit
-{
+namespace Clavis {
 
 class PolicykitAgentGUI;
 
-class PolicykitAgent : public PolkitQt1::Agent::Listener
+class PolicykitAgent final : public PolkitQt1::Agent::Listener
 {
     Q_OBJECT
 
 public:
-    PolicykitAgent(QObject *parent = 0);
     ~PolicykitAgent() override;
-
-public slots:
-    void initiateAuthentication(const QString &actionId,
-                                const QString &message,
-                                const QString &iconName,
-                                const PolkitQt1::Details &details,
-                                const QString &cookie,
-                                const PolkitQt1::Identity::List &identities,
+    void initiateAuthentication(const QString &actionId, const QString &message,
+                                const QString &iconName, const PolkitQt1::Details &details,
+                                const QString &cookie, const PolkitQt1::Identity::List &identities,
                                 PolkitQt1::Agent::AsyncResult *result) override;
-    bool initiateAuthenticationFinish() override;
+    bool initiateAuthenticationFinish() override { return true; }
     void cancelAuthentication() override;
 
-    void request(const QString &request, bool echo);
-    void completed(bool gainedAuthorization);
-    void showError(const QString &text);
-    void showInfo(const QString &text);
-
-protected:
-    void deleteSessions();
-
 private:
-    bool m_inProgress;
-    bool m_inProgressAlert;
-    bool m_userCancelled;
-    bool m_errorShown;
-    bool m_infoShown;
-    QString m_lastError;
-    PolicykitAgentGUI * m_gui;
-    QHash<PolkitQt1::Agent::Session*,PolkitQt1::Identity> m_SessionIdentity;
+    void selectIdentity(int index);
+    void stopSession();
+    void finish();
+
+    std::unique_ptr<PolkitQt1::Agent::AsyncResult> m_result;
+    PolkitQt1::Identity::List m_identities;
+    QString m_cookie;
+    PolicykitAgentGUI *m_dialog = nullptr;
+    PolkitQt1::Agent::Session *m_session = nullptr;
 };
 
-} // namespace
-
-#endif
+} // namespace Clavis

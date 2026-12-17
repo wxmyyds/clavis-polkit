@@ -7,4 +7,8 @@ Copyright:
     Copyright (c) 2012-2017 LXQt team
 
 License: LGPL-2.1+
-The full text of the licenses can be found in the 'COPYING' file.
+The full text of the license can be found in the 'LICENSE' file.
+
+clavis-polkit is an independent fork of https://github.com/lxqt/lxqt-policykit
+(base 98b1dce). The original CHANGELOG documents upstream history.
+Qt 6 dialog, standalone session integration and offline tests: clavis-polkit contributors.

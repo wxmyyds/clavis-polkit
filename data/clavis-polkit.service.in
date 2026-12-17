@@ -1,0 +1,12 @@
+[Unit]
+Description=Clavis Polkit authentication agent
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=exec
+ExecStart="@CMAKE_INSTALL_FULL_BINDIR@/clavis-polkit"
+
+[Install]
+WantedBy=graphical-session.target

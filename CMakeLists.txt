@@ -1,122 +1,46 @@
-cmake_minimum_required(VERSION 3.18.0 FATAL_ERROR)
-# CMP0000: Call the cmake_minimum_required() command at the beginning of the top-level
-# CMakeLists.txt file even before calling the project() command.
-# The cmake_minimum_required(VERSION) command implicitly invokes the cmake_policy(VERSION)
-# command to specify that the current project code is written for the given range of CMake
-# versions.
-project(lxqt-policykit-agent)
+cmake_minimum_required(VERSION 3.22)
+project(clavis-polkit VERSION 0.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
+include(CTest)
+option(INSTALL_USER_SERVICE "Install an opt-in systemd user unit" OFF)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-set(CMAKE_INCLUDE_CURRENT_DIR ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-option(UPDATE_TRANSLATIONS "Update source translation translations/*.ts files" OFF)
-
-find_package(PkgConfig)
-pkg_check_modules(POLKIT_AGENT REQUIRED polkit-agent-1)
-message(STATUS "polkit agent: ${POLKIT_AGENT_INCLUDE_DIRS} ${POLKIT_AGENT_LIBRARIES}")
-
-set(POLKIT_AGENT_BINARY_DIR "${CMAKE_INSTALL_BINDIR}" CACHE FILEPATH "Directory for install polkit agent")
-
-# Minumum Versions
-set(LXQT_MINIMUM_VERSION "2.5.0")
-set(QT_MINIMUM_VERSION "6.10.0")
-
-find_package(Qt6  ${QT_MINIMUM_VERSION} COMPONENTS REQUIRED LinguistTools)
-find_package(Qt6Widgets ${QT_MINIMUM_VERSION} REQUIRED)
-find_package(lxqt ${LXQT_MINIMUM_VERSION} REQUIRED)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets DBus LinguistTools)
 find_package(PolkitQt6-1 REQUIRED)
-message(STATUS "Building with Qt${Qt6Core_VERSION}")
 
-# Patch Version
-set(LXQT_POLKITAGENT_PATCH_VERSION 0)
+add_library(clavis-dialog STATIC src/policykitagentgui.cpp src/policykitagentgui.h)
+target_include_directories(clavis-dialog PUBLIC src)
+target_link_libraries(clavis-dialog PUBLIC Qt6::Widgets)
 
-set(LXQT_POLKITAGENT_VERSION ${LXQT_MAJOR_VERSION}.${LXQT_MINOR_VERSION}.${LXQT_POLKITAGENT_PATCH_VERSION})
-add_definitions(
-    "-DLXQT_POLKITAGENT_VERSION=\"${LXQT_POLKITAGENT_VERSION}\""
+add_executable(clavis-polkit src/main.cpp src/policykitagent.cpp src/policykitagent.h)
+target_compile_definitions(clavis-polkit PRIVATE CLAVIS_VERSION="${PROJECT_VERSION}")
+target_link_libraries(clavis-polkit PRIVATE clavis-dialog PolkitQt6-1::Agent PolkitQt6-1::Core)
+
+set(translation_targets clavis-polkit)
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(dialog-test tests/dialogtest.cpp)
+    target_link_libraries(dialog-test PRIVATE clavis-dialog Qt6::Test)
+    list(APPEND translation_targets dialog-test)
+    add_test(NAME dialog COMMAND dialog-test)
+    set_tests_properties(dialog PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()
+
+qt_add_translations(
+    TARGETS ${translation_targets}
+    SOURCE_TARGETS clavis-dialog clavis-polkit
+    TS_FILES translations/clavis-polkit_zh_CN.ts
+    RESOURCE_PREFIX /i18n
 )
 
-include(LXQtPreventInSourceBuilds)
-include(LXQtCompilerSettings NO_POLICY_SCOPE)
-
-message(STATUS "PolkitQt-1: ${POLKITQT-1_VERSION_STRING}")
-message(STATUS "   install: ${POLKITQT-1_INSTALL_DIR}")
-message(STATUS "      libs: ${POLKITQT-1_CORE_LIBRARY} ${POLKITQT-1_AGENT_LIBRARY}")
-message(STATUS "   include: ${POLKITQT-1_INCLUDE_DIR}")
-
-# TODO/FIXME: pkg-config for hardcoded paths
-# pkg-config --cflags glib-2.0
-# pkg-config --cflags polkit-agent-1
-include_directories(
-    ${POLKIT_AGENT_INCLUDE_DIRS}
-    "${POLKITQT-1_INCLUDE_DIR}"
-)
-
-set(lxqt-policykit-agent_SRCS
-    src/main.cpp
-    src/policykitagent.cpp
-    src/policykitagentgui.cpp
-)
-
-set(lxqt-policykit-agent_H
-    src/policykitagent.h
-    src/policykitagentgui.h
-)
-
-set(lxqt-policykit-agent_UI
-    src/policykitagentgui.ui
-)
-
-# Translations **********************************
-include(LXQtTranslate)
-
-lxqt_translate_ts(lxqt-policykit-agent_QM_FILES
-    UPDATE_TRANSLATIONS
-        ${UPDATE_TRANSLATIONS}
-    SOURCES
-        ${lxqt-policykit-agent_H}
-        ${lxqt-policykit-agent_SRCS}
-        ${lxqt-policykit-agent_UI}
-    INSTALL_DIR
-        "${LXQT_TRANSLATIONS_DIR}/${PROJECT_NAME}"
-)
-
-lxqt_app_translation_loader(QM_LOADER ${PROJECT_NAME})
-#************************************************
-
-add_executable(lxqt-policykit-agent
-    ${lxqt-policykit-agent_SRCS}
-    ${lxqt-policykit-agent_MOCS}
-    ${lxqt-policykit-agent_QM_FILES}
-    ${QM_LOADER}
-)
-
-target_link_libraries(lxqt-policykit-agent
-    Qt6::Widgets
-    lxqt
-    ${POLKITQT-1_CORE_LIBRARY}
-    ${POLKITQT-1_AGENT_LIBRARY}
-    ${POLKIT_AGENT_LDFLAGS}
-)
-
-target_compile_options(lxqt-policykit-agent
-    PRIVATE
-        "$<$<CXX_COMPILER_ID:Clang>:-Wno-c2y-extensions>"
-)
-
-# install
-install(TARGETS
-    lxqt-policykit-agent
-    DESTINATION "${POLKIT_AGENT_BINARY_DIR}"
-    COMPONENT Runtime
-)
-install(FILES
-    man/lxqt-policykit-agent.1
-    DESTINATION "${CMAKE_INSTALL_MANDIR}/man1"
-    COMPONENT Runtime
-)
-
-add_subdirectory(autostart)
+install(TARGETS clavis-polkit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES LICENSE AUTHORS DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/clavis-polkit)
+if(INSTALL_USER_SERVICE)
+    configure_file(data/clavis-polkit.service.in clavis-polkit.service @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/clavis-polkit.service
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user)
+endif()

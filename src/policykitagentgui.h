@@ -25,49 +25,51 @@
  *
  * END_COMMON_COPYRIGHT_HEADER */
 
-#ifndef POLICYKITAGENTGUI_H
-#define POLICYKITAGENTGUI_H
+// Modified 2026-12-17 for clavis-polkit (Qt 6 session agent and dialog).
+#pragma once
 
-#include <PolkitQt1/Details>
-#include <PolkitQt1/Identity>
+#include <QDialog>
+#include <QStringList>
 
-#include "ui_policykitagentgui.h"
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QTextEdit;
 
-namespace LXQtPolicykit
-{
+namespace Clavis {
 
-class PolicykitAgentGUI : public QDialog, public Ui::PolicykitAgentGUI
+// Deliberately independent of the listener, cookies and PolkitQt.
+class PolicykitAgentGUI final : public QDialog
 {
     Q_OBJECT
 
-private:
-    enum DataRoles
-    {
-        RolePromptText = Qt::UserRole
-            , RolePromptEcho
-    };
-
-    void setPromptLabel(const QString &text);
-
 public:
-    PolicykitAgentGUI(const QString &actionId,
-                      const QString &message,
-                      const QString &iconName,
-                      const PolkitQt1::Details &details,
-                      const PolkitQt1::Identity::List &identities);
-    ~PolicykitAgentGUI() override;
+    PolicykitAgentGUI(const QString &actionId, const QString &message,
+                      const QStringList &identities, int preferred);
+    void setPrompt(const QString &text, bool echo);
+    void showMessage(const QString &text, bool error);
+    void authenticationFailed();
+    void reject() override;
 
-    void setPrompt(const PolkitQt1::Identity &identity, const QString &text, bool echo);
-    /*! \brief Returns currently selected identity (serialized by toString())
-     */
-    QString identity();
-    QString response();
+signals:
+    void identityChanged(int index);
+    void responseReady(const QString &response);
 
-public slots:
-    void onIdentityChanged(int index);
+protected:
+    void changeEvent(QEvent *event) override;
 
+private:
+    void updateTheme();
+    void submit();
+    void resetInput();
+
+    QComboBox *m_identity;
+    QLabel *m_prompt;
+    QLineEdit *m_input;
+    QTextEdit *m_notice;
+    QPushButton *m_cancel;
+    QPushButton *m_submit;
 };
 
-} // namespace
-
-#endif
+} // namespace Clavis

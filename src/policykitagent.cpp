@@ -25,178 +25,119 @@
  *
  * END_COMMON_COPYRIGHT_HEADER */
 
-#define POLKIT_AGENT_I_KNOW_API_IS_SUBJECT_TO_CHANGE 1
-
-#include <polkitagent/polkitagent.h>
-#include <PolkitQt1/Subject>
-
-#include <QMessageBox>
-
+// Modified 2026-12-17 for clavis-polkit (Qt 6 session agent and dialog).
 #include "policykitagent.h"
 #include "policykitagentgui.h"
 
+#include <unistd.h>
+#include <utility>
 
-namespace LXQtPolicykit
-{
-
-PolicykitAgent::PolicykitAgent(QObject *parent)
-    : PolkitQt1::Agent::Listener(parent),
-      m_inProgress(false),
-      m_inProgressAlert(false),
-      m_userCancelled(false),
-      m_errorShown(false),
-      m_infoShown(false),
-      m_gui(nullptr)
-{
-    PolkitQt1::UnixSessionSubject session(getpid());
-    registerListener(session, QStringLiteral("/org/lxqt/PolicyKit1/AuthenticationAgent"));
-}
+namespace Clavis {
+using PolkitQt1::Agent::AsyncResult;
+using PolkitQt1::Agent::Session;
 
 PolicykitAgent::~PolicykitAgent()
 {
-    if (m_gui != nullptr)
-    {
-        m_gui->blockSignals(true);
-        m_gui->deleteLater();
-    }
-    deleteSessions();
+    cancelAuthentication();
 }
 
-void PolicykitAgent::deleteSessions()
-{
-    for (auto i = m_SessionIdentity.begin(), i_e = m_SessionIdentity.end(); i != i_e; ++i)
-        delete i.key();
-    m_SessionIdentity.clear();
-}
-
-
-void PolicykitAgent::initiateAuthentication(const QString &actionId,
-                                            const QString &message,
-                                            const QString &iconName,
-                                            const PolkitQt1::Details &details,
+void PolicykitAgent::initiateAuthentication(const QString &actionId, const QString &message,
+                                            const QString &, const PolkitQt1::Details &,
                                             const QString &cookie,
                                             const PolkitQt1::Identity::List &identities,
-                                            PolkitQt1::Agent::AsyncResult *result)
+                                            AsyncResult *result)
 {
-    if (m_inProgress)
-    {
-	const QString & info = tr("Another authentication is in progress. Please try again later.");
-        if (!m_inProgressAlert) {
-            m_inProgressAlert = true;
-	    QMessageBox::information(nullptr, tr("PolicyKit Information"), info);
-
-            m_inProgressAlert = false;
-        }
-        result->setError(info);
-        result->setCompleted();
+    std::unique_ptr<AsyncResult> incoming(result);
+    if (m_result) {
+        incoming->setError(tr("Another authentication is in progress."));
+        incoming->setCompleted();
         return;
     }
-    m_inProgress = true;
-    m_userCancelled = false;
-    m_errorShown = false;
-    m_infoShown = false;
-    m_lastError.clear();
-    deleteSessions();
 
-    if (m_gui != nullptr)
-    {
-        delete m_gui;
-        m_gui = nullptr;
+    // polkit-agent-helper authenticates Unix users, not arbitrary subjects.
+    QStringList names;
+    for (const auto &identity : identities) {
+        if (!identity.isValid())
+            continue;
+        const QString name = identity.toString();
+        if (name.startsWith(QLatin1String("unix-user:")) && !names.contains(name)) {
+            names.append(name);
+            m_identities.append(identity);
+        }
     }
-    m_gui = new PolicykitAgentGUI(actionId, message, iconName, details, identities);
+    if (names.isEmpty()) {
+        incoming->setError(tr("No eligible user account was supplied."));
+        incoming->setCompleted();
+        return;
+    }
 
-    for(const PolkitQt1::Identity& i : identities)
-    {
-        PolkitQt1::Agent::Session *session;
-        session = new PolkitQt1::Agent::Session(i, cookie, result);
-        Q_ASSERT(session);
-        m_SessionIdentity[session] = i;
-        connect(session, &PolkitQt1::Agent::Session::request, this, &PolicykitAgent::request);
-        connect(session, &PolkitQt1::Agent::Session::completed, this, &PolicykitAgent::completed);
-        connect(session, &PolkitQt1::Agent::Session::showError, this, &PolicykitAgent::showError);
-        connect(session, &PolkitQt1::Agent::Session::showInfo, this, &PolicykitAgent::showInfo);
-        session->initiate();
-    }
+    const int preferred = qMax(0, int(names.indexOf(PolkitQt1::UnixUserIdentity(getuid()).toString())));
+    m_result = std::move(incoming);
+    m_cookie = cookie;
+    m_dialog = new PolicykitAgentGUI(actionId, message, names, preferred);
+    connect(m_dialog, &QDialog::rejected, this, &PolicykitAgent::cancelAuthentication);
+    connect(m_dialog, &PolicykitAgentGUI::identityChanged, this, &PolicykitAgent::selectIdentity);
+    connect(m_dialog, &PolicykitAgentGUI::responseReady, this, [this](const QString &response) {
+        if (m_session)
+            m_session->setResponse(response);
+    });
+    m_dialog->show();
+    m_dialog->activateWindow();
+    selectIdentity(preferred);
 }
 
-bool PolicykitAgent::initiateAuthenticationFinish()
+void PolicykitAgent::selectIdentity(int index)
 {
-    // dunno what are those for...
-    m_inProgress = false;
-    return true;
+    stopSession();
+    m_session = new Session(m_identities.at(index), m_cookie, m_result.get(), this);
+    connect(m_session, &Session::request, m_dialog, &PolicykitAgentGUI::setPrompt);
+    connect(m_session, &Session::showError, m_dialog,
+            [this](const QString &text) { m_dialog->showMessage(text, true); });
+    connect(m_session, &Session::showInfo, m_dialog,
+            [this](const QString &text) { m_dialog->showMessage(text, false); });
+    connect(m_session, &Session::completed, this, [this](bool authorized) {
+        // PolkitQt still uses the Session until this signal returns.
+        m_session->deleteLater();
+        m_session = nullptr;
+        if (authorized)
+            finish();
+        else
+            m_dialog->authenticationFailed(); // Keep the PAM error visible until dismissed.
+    });
+    m_session->initiate();
+}
+
+void PolicykitAgent::stopSession()
+{
+    if (auto *session = std::exchange(m_session, nullptr)) {
+        // cancel() can synchronously emit completed(false). A replaced session
+        // must never complete the shared request or update the next prompt.
+        session->disconnect();
+        session->cancel();
+        session->deleteLater();
+    }
 }
 
 void PolicykitAgent::cancelAuthentication()
 {
-    // dunno what are those for...
-    m_inProgress = false;
-}
-
-void PolicykitAgent::request(const QString &request, bool echo)
-{
-    PolkitQt1::Agent::Session *session = qobject_cast<PolkitQt1::Agent::Session *>(sender());
-    Q_ASSERT(session);
-    Q_ASSERT(m_gui);
-
-    // PAM may still ask for a password after showInfo (e.g. account locked); don't.
-    if (m_infoShown) {
-        session->cancel();
+    if (!m_result)
         return;
-    }
-
-    PolkitQt1::Identity identity = m_SessionIdentity[session];
-    m_gui->setPrompt(identity, request, echo);
-    connect(m_gui, &QDialog::finished, this, [this, session] (int result)
-    {
-        if (result == QDialog::Accepted && m_gui->identity() == m_SessionIdentity[session].toString())
-            session->setResponse(m_gui->response());
-        else {
-            m_userCancelled = true;
-            session->cancel();
-        }
-    });
-    m_gui->show();
-    m_gui->activateWindow();
-    m_gui->raise();
+    stopSession();
+    finish();
 }
 
-void PolicykitAgent::completed(bool gainedAuthorization)
+void PolicykitAgent::finish()
 {
-    PolkitQt1::Agent::Session * session = qobject_cast<PolkitQt1::Agent::Session *>(sender());
-    Q_ASSERT(session);
-    Q_ASSERT(m_gui);
-
-    if (m_inProgress && m_gui->identity() == m_SessionIdentity[session].toString())
-    {
-        if (!gainedAuthorization && !m_userCancelled && !m_errorShown)
-        {
-            const QString text = m_lastError.isEmpty()
-                ? tr("Authentication failed")
-                : m_lastError;
-            QMessageBox::information(nullptr, tr("Authorization Failed"), text);
-        }
-
-        // Note: the setCompleted() must be called exacly once (as the
-        // AsyncResult is shared by all the sessions)
-        session->result()->setCompleted();
-        m_inProgress = false;
-    }
+    auto *dialog = std::exchange(m_dialog, nullptr);
+    dialog->disconnect(this);
+    if (dialog->isVisible())
+        dialog->reject();
+    dialog->deleteLater();
+    m_identities.clear();
+    m_cookie.clear();
+    // Detach before notifying polkit: a new request may arrive immediately.
+    auto result = std::move(m_result);
+    result->setCompleted();
 }
 
-void PolicykitAgent::showError(const QString &text)
-{
-    m_lastError = text;
-    m_errorShown = true;
-    QMessageBox::warning(nullptr, tr("PolicyKit Error"), text);
-}
-
-void PolicykitAgent::showInfo(const QString &text)
-{
-    m_lastError = text;
-    m_errorShown = true;
-    m_infoShown = true;
-    // Blocking so callers only see their error after the user dismisses this.
-    QMessageBox::information(nullptr, tr("PolicyKit Information"), text);
-}
-
-} //namespace
+} // namespace Clavis
