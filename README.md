@@ -32,7 +32,10 @@ cmake --build build
 DESTDIR="$PWD/build/stage" cmake --install build
 ```
 
-## Niri 登录会话
+## Arch package and release
+
+Release `v2026.12.17` builds `clavis-polkit-2026.12.17-1-x86_64.pkg.tar.zst` in GitHub Actions, runs the offline dialog suite, and uploads the package with `SHA256SUMS`. The package installs an optional user session unit but does not enable or start it.
+
 
 在已安装可执行文件后，以下方式**只选一种**。同一图形会话不要同时启动其他 Polkit 代理。
 

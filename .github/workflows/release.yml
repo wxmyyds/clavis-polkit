@@ -1,0 +1,36 @@
+name: Arch package release
+
+on:
+  push:
+    tags: ["v20*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      - name: Install package tools and dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed git sudo github-cli cmake ninja qt6-base
+          qt6-tools qt6-wayland polkit polkit-qt6 noto-fonts-cjk
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test the Arch package
+        run: |
+          useradd --create-home builder
+          printf 'builder ALL=(ALL:ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser -u builder -- bash -lc 'makepkg --syncdeps --noconfirm'
+          pkg=(clavis-polkit-*-x86_64.pkg.tar.zst)
+          test "${#pkg[@]}" -eq 1
+          sha256sum "${pkg[0]}" > SHA256SUMS
+      - name: Publish the package and checksum as a formal release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" clavis-polkit-*-x86_64.pkg.tar.zst SHA256SUMS --verify-tag --generate-notes

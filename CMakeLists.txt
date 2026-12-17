@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(clavis-polkit VERSION 0.1.0 LANGUAGES CXX)
+project(clavis-polkit VERSION 2026.12.17 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)
